@@ -38,13 +38,17 @@ def create_app() -> FastAPI:
         },
     )
 
-    # Add CORS middleware
+    # CORS (exercice 1) : la liste d'origines est explicite et validée au
+    # démarrage. Le joker '*' est refusé par config.settings, car combiné à
+    # allow_credentials il exposerait l'API à n'importe quel site.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
         allow_credentials=settings.CORS_CREDENTIALS,
         allow_methods=settings.CORS_METHODS,
         allow_headers=settings.CORS_HEADERS,
+        # Expose l'identifiant de corrélation au navigateur (exercice 6).
+        expose_headers=["X-Request-ID"],
     )
 
     # Add shutdown middleware FIRST (outermost layer for graceful shutdown)

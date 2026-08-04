@@ -14,3 +14,5 @@ prometheus-client==0.20.0
 python-multipart>=0.0.6
 qdrant-client==1.12.1
 httpx>=0.25.0
+# Exercice 4 : retry avec backoff exponentiel
+tenacity>=9.0.0
