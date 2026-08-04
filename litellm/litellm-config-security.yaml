@@ -3,18 +3,24 @@
 
 model_list:
   # Primary models with security guardrails
+  # Note : le modèle d'origine `groq/moonshotai/kimi-k2-instruct`
+  # a été retiré du catalogue Groq, qui répond désormais
+  # « The model does not exist or you do not have access to it ».
+  # Le nom logique `groq-kimi-primary` est conservé pour ne rien changer au
+  # code ni aux commandes de vérification ; seul le modèle cible est à jour.
   - model_name: groq-kimi-primary
     litellm_params:
-      model: groq/moonshotai/kimi-k2-instruct
+      model: groq/llama-3.3-70b-versatile
       api_key: os.environ/GROQ_API_KEY
 
     litellm_settings:
       callbacks: ["detect_prompt_injection"]
-      
+
   # Backup Groq model with standard Groq provider
+  # `llama3-8b-8192` était lui aussi obsolète.
   - model_name: groq-llama-backup
     litellm_params:
-      model: groq/llama3-8b-8192
+      model: groq/llama-3.1-8b-instant
       api_key: os.environ/GROQ_API_KEY
       
   # Fallback models

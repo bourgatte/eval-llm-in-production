@@ -5,11 +5,26 @@ attend le timeout complet, puis échoue. Les workers se retrouvent tous
 bloqués et l'API devient injoignable alors que seul un service en aval est en
 panne : c'est la défaillance en cascade.
 
+Le disjoncteur suit les trois états décrits au chapitre 6 du cours :
+
 - **CLOSED** : fonctionnement normal, les appels passent.
 - **OPEN** : le service est considéré en panne. Les appels échouent
   immédiatement, sans attendre le timeout réseau.
 - **HALF_OPEN** : après le délai de récupération, on laisse passer un appel
   de test. S'il réussit, le circuit se referme ; sinon il se rouvre.
+
+Transitions :
+
+===============  ====================================  ===============
+État de départ   Événement                             État d'arrivée
+===============  ====================================  ===============
+CLOSED           ``seuil_echecs`` échecs consécutifs   OPEN
+CLOSED           succès                                CLOSED (remise à zéro)
+OPEN             ``delai_recuperation`` écoulé         HALF_OPEN
+OPEN             appel entrant                         refusé, reste OPEN
+HALF_OPEN        l'appel de test réussit               CLOSED
+HALF_OPEN        l'appel de test échoue                OPEN (sans attendre le seuil)
+===============  ====================================  ===============
 """
 
 import logging

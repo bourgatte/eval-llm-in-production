@@ -48,19 +48,25 @@ class SuiviRequetes:
     def __init__(self) -> None:
         self._requetes_actives = 0
         self._arret_demande = False
-        # Event et Lock sont créés paresseusement, à la première utilisation.
-        # Les créer ici les lierait à la boucle d'événements active au moment
-        # de l'import du module, alors que l'application (et les tests) peuvent
-        # tourner sur une autre boucle : les attentes ne se réveilleraient
-        # jamais.
+        # L'Event et le Lock ne sont pas créés ici mais à la première
+        # utilisation. Les créer maintenant les lierait à la boucle
+        # d'événements active au moment de l'import du module, alors que
+        # l'application (et les tests) peuvent tourner sur une autre boucle :
+        # l'attente de fin des requêtes ne serait alors jamais réveillée.
         self._plus_aucune_requete: Optional[asyncio.Event] = None
         self._verrou: Optional[asyncio.Lock] = None
         self._boucle: Optional[asyncio.AbstractEventLoop] = None
 
-    def _primitives(self) -> "tuple[asyncio.Event, asyncio.Lock]":
-        """Retourne l'Event et le Lock liés à la boucle courante.
+    def _outils_synchronisation(self) -> "tuple[asyncio.Event, asyncio.Lock]":
+        """Retourne l'Event et le Lock liés à la boucle d'événements courante.
 
-        Ils sont recréés si la boucle a changé depuis le dernier appel.
+        - Le ``Lock`` protège le compteur : sans lui, deux requêtes arrivant
+          en même temps pourraient lire la même valeur et n'en enregistrer
+          qu'une seule.
+        - L'``Event`` réveille la procédure d'arrêt dès que le compteur
+          atteint zéro, ce qui évite d'interroger le compteur en boucle.
+
+        Les deux sont recréés si la boucle a changé depuis le dernier appel.
         """
         try:
             boucle_courante = asyncio.get_running_loop()
@@ -88,14 +94,14 @@ class SuiviRequetes:
 
     async def entrer(self) -> None:
         """Enregistre l'entrée d'une requête."""
-        evenement, verrou = self._primitives()
+        evenement, verrou = self._outils_synchronisation()
         async with verrou:
             self._requetes_actives += 1
             evenement.clear()
 
     async def sortir(self) -> None:
         """Enregistre la sortie d'une requête."""
-        evenement, verrou = self._primitives()
+        evenement, verrou = self._outils_synchronisation()
         async with verrou:
             self._requetes_actives = max(0, self._requetes_actives - 1)
             if self._requetes_actives == 0:
@@ -109,8 +115,8 @@ class SuiviRequetes:
         """Rouvre la porte (utile aux tests et à un redémarrage à chaud)."""
         self._arret_demande = False
         self._requetes_actives = 0
-        # Les primitives seront recréées à la prochaine utilisation, sur la
-        # boucle d'événements alors active.
+        # Le verrou et l'Event seront recréés à la prochaine utilisation, sur
+        # la boucle d'événements alors active.
         self._plus_aucune_requete = None
         self._verrou = None
         self._boucle = None
@@ -134,7 +140,7 @@ class SuiviRequetes:
             extra={"event": "shutdown_waiting", "in_flight": self._requetes_actives},
         )
 
-        evenement, _ = self._primitives()
+        evenement, _ = self._outils_synchronisation()
         debut = time.monotonic()
         try:
             await asyncio.wait_for(evenement.wait(), timeout=timeout)
