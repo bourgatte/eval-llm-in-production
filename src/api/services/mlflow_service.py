@@ -45,6 +45,10 @@ class MLflowService:
                 )
             except Exception as create_error:
                 logger.error(f"Failed to create experiment: {create_error}")
+                # Propagée pour que l'appelant sache que le traçage est
+                # indisponible : sans cela, le lifespan journalisait
+                # « Expérience MLflow configurée » alors que rien ne l'était.
+                raise
 
     async def log_metrics(self, metrics: dict):
         """Log metrics to MLflow."""

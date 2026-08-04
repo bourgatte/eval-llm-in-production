@@ -36,28 +36,53 @@ class ExactCache:
         self.qdrant_client = QdrantClient(url=qdrant_url)
         self.ttl = ttl_seconds
         self.collection_name = "exact_cache"
+        # Passe à True dès que la collection est confirmée présente.
+        self._collection_prete = False
         self._init_collection()
     
     def _init_collection(self):
-        """Initialize Qdrant collection for exact cache"""
+        """Initialise la collection Qdrant du cache exact.
+
+        N'interrompt volontairement pas le démarrage si Qdrant est
+        injoignable : le cache est une optimisation, pas une dépendance
+        vitale. Sans cette tolérance, un Qdrant momentanément absent
+        empêcherait l'API de démarrer, et `/health/detailed` ne pourrait
+        jamais signaler la panne puisque l'application ne tournerait pas.
+
+        La collection est retentée à la première utilisation du cache.
+        """
         try:
-            # Check if collection exists
             collections = self.qdrant_client.get_collections()
-            collection_names = [c.name for c in collections.collections]
-            
-            if self.collection_name not in collection_names:
-                # Create collection with dimensions matching the TEI embedding model (all-MiniLM-L6-v2)
+            noms = [c.name for c in collections.collections]
+
+            if self.collection_name not in noms:
+                # Dimensions alignées sur le modèle d'embeddings TEI
+                # (all-MiniLM-L6-v2).
                 self.qdrant_client.create_collection(
                     collection_name=self.collection_name,
                     vectors_config=VectorParams(
-                        size=VECTOR_DIMENSIONS,  # Match TEI embedding dimensions for all-MiniLM-L6-v2
-                        distance=Distance.COSINE
-                    )
+                        size=VECTOR_DIMENSIONS,
+                        distance=Distance.COSINE,
+                    ),
                 )
-                logger.info(f"Created exact cache collection: {self.collection_name}")
+                logger.info(f"Collection de cache créée : {self.collection_name}")
+
+            self._collection_prete = True
+
         except Exception as e:
-            logger.error(f"Failed to initialize exact cache collection: {e}")
-            raise
+            self._collection_prete = False
+            logger.warning(
+                f"Cache Qdrant indisponible au démarrage ({e}). "
+                "L'API démarre sans cache ; nouvelle tentative à la première "
+                "utilisation."
+            )
+
+    def _assurer_collection(self) -> bool:
+        """S'assure que la collection existe, en retentant si nécessaire."""
+        if getattr(self, "_collection_prete", False):
+            return True
+        self._init_collection()
+        return getattr(self, "_collection_prete", False)
     
     def _hash_prompt(self, prompt: str, model: str, **kwargs) -> str:
         """Create MD5 hash of prompt, model and parameters"""
@@ -76,10 +101,13 @@ class ExactCache:
         Get cached response for exact prompt match
         Returns response dict or None
         """
+        if not self._assurer_collection():
+            return None
+
         try:
             # Create hash key
             cache_key = self._hash_prompt(prompt, model, **kwargs)
-            
+
             # Try to retrieve from Qdrant
             result = self.qdrant_client.retrieve(
                 collection_name=self.collection_name,
@@ -115,10 +143,13 @@ class ExactCache:
         """
         Store response in exact cache
         """
+        if not self._assurer_collection():
+            return False
+
         try:
             # Create hash key
             cache_key = self._hash_prompt(prompt, model, **kwargs)
-            
+
             # Create point with zero vector to match collection configuration
             point = PointStruct(
                 id=cache_key,
@@ -186,6 +217,20 @@ class ExactCache:
             logger.error(f"Error clearing cache: {e}")
             return False
     
+    def close(self) -> None:
+        """Ferme la connexion Qdrant (exercice 2 : arrêt gracieux).
+
+        Sans cet appel, les connexions restent ouvertes côté serveur à chaque
+        redémarrage de l'API, ce qui finit par épuiser le pool de connexions
+        de Qdrant.
+        """
+        try:
+            self.qdrant_client.close()
+            logger.info("Connexion Qdrant fermée")
+        except Exception as e:
+            # L'arrêt ne doit jamais échouer à cause d'un cleanup.
+            logger.warning(f"Erreur à la fermeture de la connexion Qdrant : {e}")
+
     def get_cache_stats(self) -> Dict[str, Any]:
         """
         Get cache statistics from Qdrant collection.
