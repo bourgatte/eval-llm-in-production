@@ -64,5 +64,32 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             except Exception as trace_error:
                 logger.warning(f"Could not trace validation error: {trace_error}")
 
-    # Return the validation error response
+    # Un nom de modèle refusé par le motif autorisé est une erreur de requête
+    # cliente (« ce modèle n'existe pas »), pas un problème de forme du corps.
+    # On répond 400, cohérent avec ce que renverrait le fournisseur LLM pour
+    # un modèle inconnu, plutôt que le 422 générique de FastAPI.
+    modele_invalide = any(
+        error.get("type") == "string_pattern_mismatch" and "model" in error.get("loc", [])
+        for error in exc.errors()
+    )
+
+    if modele_invalide:
+        from utils.incidents import construire_reponse_erreur
+
+        incident = construire_reponse_erreur(
+            "BadRequestError",
+            "Modèle inconnu ou non autorisé. "
+            "Consultez /llm/models pour la liste des modèles disponibles.",
+            request_id=getattr(request.state, "request_id", None),
+        )
+        logger.warning(
+            "invalid_model_requested",
+            extra={
+                "event": "invalid_model_requested",
+                "incident_id": incident["incident_id"],
+            },
+        )
+        return JSONResponse(status_code=400, content={"detail": incident})
+
+    # Toute autre erreur de validation garde le 422 standard.
     return JSONResponse(status_code=422, content={"detail": exc.errors()})
