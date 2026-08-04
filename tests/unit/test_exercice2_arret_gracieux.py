@@ -161,7 +161,7 @@ class TestMiddlewareArret:
 
     @pytest.mark.asyncio
     async def test_health_reste_servi_pendant_l_arret(self, suivi):
-        """Les sondes doivent répondre pour que l'orchestrateur voie le retrait."""
+        """Les health checks doivent répondre pour que l'orchestrateur voie le retrait."""
         from middleware.shutdown import shutdown_middleware
 
         suivi.demander_arret()

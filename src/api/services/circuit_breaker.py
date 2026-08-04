@@ -137,7 +137,7 @@ class CircuitBreaker:
             )
 
     def _invalider_cache_sante(self) -> None:
-        """Force ``/health/detailed`` à resonder après un changement d'état.
+        """Force ``/health/detailed`` à revérifier après un changement d'état.
 
         Les résultats de santé sont mis en cache 30s. Quand le disjoncteur
         change d'état, on dispose d'une information fraîche et certaine sur

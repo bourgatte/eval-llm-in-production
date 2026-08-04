@@ -254,7 +254,7 @@ class TestLimiteTaille:
 
     @pytest.mark.asyncio
     async def test_health_exempte(self):
-        """Les sondes ne portent pas de corps et ne doivent pas être ralenties."""
+        """Les health checks ne portent pas de corps et ne doivent pas être ralentis."""
         from config.settings import settings
         from middleware.request_limits import request_limits_middleware
 

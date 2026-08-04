@@ -1,15 +1,16 @@
-"""System router.
+"""Routeur système (exercice 5 : health checks).
 
-TODO Exercise 5: Health check doesn't verify dependencies!
-- Always returns "healthy" even when Qdrant/LiteLLM/MLflow are down
-- Load balancer keeps sending traffic to broken instance
-- No distinction between liveness and readiness
+Le health check d'origine renvoyait toujours ``{"status": "healthy"}`` sans
+rien vérifier : un load balancer continuait d'envoyer du trafic vers une
+instance dont Qdrant était tombé.
 
-Students should:
-- Create /health for basic liveness (app is running)
-- Create /health/detailed for readiness (dependencies checked)
-- Cache health check results (30s TTL)
-- Return 503 if any dependency is unhealthy
+On distingue désormais deux health checks :
+
+- ``/system/health`` — **liveness**. Le processus répond-il ? Toujours 200.
+  Elle ne doit pas dépendre des services externes, sinon Docker redémarrerait
+  un conteneur sain parce qu'une base de données est en panne.
+- ``/system/health/detailed`` — **readiness**. Les dépendances répondent-elles ?
+  Renvoie 503 dès que l'une manque, ce qui retire l'instance du pool.
 """
 
 import logging
@@ -17,7 +18,9 @@ from datetime import datetime
 
 from config.settings import SecurityConfig, settings
 from fastapi import APIRouter, Query
+from fastapi.responses import JSONResponse
 import httpx
+from services.health_checker import health_checker
 from services.security_service import security_metrics
 
 router = APIRouter(prefix="/system", tags=["system"])
@@ -26,18 +29,53 @@ logger = logging.getLogger(__name__)
 
 @router.get("/health")
 async def health_check():
+    """Health check de vivacité (liveness) : l'application répond.
+
+    Ne vérifie volontairement aucune dépendance. Un 200 signifie « ce
+    processus fonctionne », pas « tout le système va bien » : c'est
+    ``/health/detailed`` qui répond à cette seconde question.
     """
-    Health check endpoint.
-    
-    TODO Exercise 5: This is a FAKE health check!
-    It always returns "healthy" without checking any dependencies.
-    If Qdrant or LiteLLM is down, this still says healthy!
-    """
-    # TODO Exercise 5: Should check dependencies!
     return {
-        "status": "healthy",
+        "status": "alive",
         "timestamp": datetime.utcnow().isoformat() + "Z",
     }
+
+
+@router.get("/health/detailed")
+async def health_check_detailed():
+    """Health check de disponibilité (readiness) : l'instance peut-elle traiter des requêtes?
+
+    Vérifie Qdrant, LiteLLM et MLflow en parallèle. Les résultats sont mis en
+    cache pendant ``HEALTH_CHECK_CACHE_TTL`` (30s) pour que la vérification
+    ne devienne pas elle-même une source de charge.
+
+    Returns:
+        200 avec ``status: healthy`` si tout répond, 503 avec
+        ``status: degraded`` sinon.
+    """
+    resultats = await health_checker.check_all(use_cache=True)
+
+    verifications = {
+        nom: {
+            "healthy": resultat.healthy,
+            "latency_ms": round(resultat.latency_ms, 2)
+            if resultat.latency_ms is not None
+            else None,
+            "message": resultat.message,
+        }
+        for nom, resultat in resultats.items()
+    }
+
+    tout_va_bien = all(r.healthy for r in resultats.values())
+
+    return JSONResponse(
+        status_code=200 if tout_va_bien else 503,
+        content={
+            "status": "healthy" if tout_va_bien else "degraded",
+            "checks": verifications,
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+        },
+    )
 
 
 @router.get("/debug")
