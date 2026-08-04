@@ -516,7 +516,10 @@ api_is_healthy() {
 echo "=== Exercise 6: Structured Logging ==="
 echo ""
 echo "PART 1: Verify JSON logging"
-LOG_LINE=$(docker compose logs api 2>&1 | grep '^[{]' | head -1)
+# --no-log-prefix : Docker Compose v2 préfixe chaque ligne par « api-1  | »,
+# ce qui empêche `grep '^[{]'` de reconnaître les logs JSON pourtant valides.
+# Sans cette option, le test échoue quelle que soit la qualité des logs.
+LOG_LINE=$(docker compose logs --no-log-prefix api 2>&1 | grep '^[{]' | head -1)
 if [ -n "$LOG_LINE" ] && echo "$LOG_LINE" | jq -e '.timestamp' > /dev/null 2>&1; then
   echo "   ✓ Structured JSON logging active"
   if echo "$LOG_LINE" | jq -e '.timestamp | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")' > /dev/null 2>&1; then
